@@ -450,9 +450,23 @@ footer a { color: var(--main); font-weight: 700; }
   let newSince = null;
   const isNew = (it) => newSince && pd(it.written) >= newSince;
 
+  // 見出し。scripts/おでかけ.py の _title と同じ考え方：最初の一文の「」のうち、が／を／は／開催 などが続く（主語になる）ものを採る。
+  // 「◯◯」に・内・で が続くもの（媒体や場所の名前）は見出しにしない
+  // （2026-12-08 レビュー：「イベント情報サイト『◯◯』に『…』が掲載」の形で、見出しが媒体の名前になっていた）
   function titleOf(it) {
-    const m = it.text.match(/「([^」]{2,40})」/);
-    if (m) return m[1];
+    const head = (it.text.match(/^(?:「[^」]*」|[^。「])*/) || [""])[0];
+    const qs = [...head.matchAll(/「([^」]{2,60})」/g)];
+    if (!qs.length) {
+      const m = it.text.match(/「([^」]{2,40})」/);
+      if (m) return m[1];
+    }
+    for (const m of qs) {
+      const after = it.text.slice(m.index + m[0].length).replace(/^[（(][^）)]*[）)]/, "");
+      if (/^(?:が|を|は|開催|オープン|新オープン)/.test(after)) return m[1];
+    }
+    for (const m of qs) {
+      if (!/^(?:内|に|で|前|近く|周辺)/.test(it.text.slice(m.index + m[0].length))) return m[1];
+    }
     const first = it.text.replace(/^[\d/()（）・\-〜～月火水木金土日祝時分:：\s]+/, "").split(/[。．]/)[0];
     return first.length > 44 ? first.slice(0, 43) + "…" : first;
   }
@@ -847,7 +861,11 @@ footer a { color: var(--main); font-weight: 700; }
     const tab = TABS.find((t) => t[0] === state.tab);
     const ttl = $("#ttl"); ttl.textContent = "";
     const ic = el("span", "ic"); ic.append(icon(tab[2]));
-    const cnt = el("span", "n"); cnt.append(el("b", null, String(list.length)), "件");
+    // 件数は日程の分かるものだけ。日程が出典にしか無い催しは、下の「日程は出典で・随時」にまとめて、その件数をそこに出す
+    // （2026-12-08 レビュー：「開催中・これからのイベント 47件」のうち39件が日程の分からないものだった）
+    const undated = list.filter((it) => it.kind === "催し" && !pd(it.start)).length;
+    const cnt = el("span", "n"); cnt.append(el("b", null, String(list.length - undated)), "件");
+    if (undated) cnt.title = `ほかに、日程は出典で確かめるものが${undated}件`;
     ttl.append(ic, el("h2", null, state.day ? `${fmt(pd(state.day))}のおでかけ` : tab[3]), cnt);
 
     const active = $("#active"); active.textContent = "";
@@ -898,7 +916,7 @@ footer a { color: var(--main); font-weight: 700; }
       const g = groupOf(it);
       if (g !== cur || !ul) {
         cur = g;
-        if (g) { const h = el("h2", "group"); h.append(icon(g === "いま開催中" || g === "今週末まで" ? "i-ticket" : g.startsWith("新") ? "i-shop" : "i-cal"), g); out.append(h); }
+        if (g) { const h = el("h2", "group"); h.append(icon(g === "いま開催中" || g === "今週末まで" ? "i-ticket" : g.startsWith("新") ? "i-shop" : "i-cal"), g === "日程は出典で・随時" && undated ? `${g}（${undated}件）` : g); out.append(h); }
         ul = el("ul", "grid"); out.append(ul);
       }
       ul.append(card(it));
