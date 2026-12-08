@@ -23,6 +23,10 @@ concurrency:
 
 jobs:
   compose:
+    # 2026-12-08 代表「B」（福井の API クレジットは今は補充しない。運用部の手書きで回す）：福井だけ、外部 cron からの毎日の起動を飛ばす
+    # （失敗の通知を出さないため）。手動の起動（workflow_dispatch）は動く。写し先（石川など）には効かない。
+    # 戻すとき：この if の行と上の2行のコメントを消す
+    if: ${{ github.event_name == 'workflow_dispatch' || github.repository != 'yu-fukui/threads' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
