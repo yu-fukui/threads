@@ -5,8 +5,9 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from .client import ThreadsAPIError, ThreadsClient, refresh_long_lived_token
@@ -27,11 +28,43 @@ def _build_client(config: Config) -> ThreadsClient:
     )
 
 
+def skip_late(items: list[QueueItem], state: State, *, now: datetime, max_late: timedelta | None) -> list[QueueItem]:
+    """予約時刻を max_late より過ぎた未投稿の項目を、出さずに飛ばした印だけ付ける（state.skipped）。
+
+    2026-12-11 統括：止まっていた投稿を再開したとき、止まっていたあいだの行がまとめて出ないように。
+    THREADS_MAX_LATE_MINUTES を設定したリポジトリ（福井）だけで効く。
+    """
+    if max_late is None:
+        return []
+    done = state.posted_ids | state.skipped_ids
+    late = [
+        i for i in items
+        if i.id not in done and i.scheduled_at is not None and i.scheduled_at < now - max_late
+    ]
+    for item in late:
+        state.skip(item.id, scheduled_at=item.scheduled_at, reason=f"予約時刻を{int(max_late.total_seconds() // 60)}分より過ぎた")
+        logger.warning("予約時刻を大きく過ぎたので出さずに飛ばします id=%s 予約=%s", item.id, item.scheduled_at.isoformat())
+    return late
+
+
+def _max_late() -> timedelta | None:
+    v = os.environ.get("THREADS_MAX_LATE_MINUTES", "").strip()
+    if not v:
+        return None
+    try:
+        return timedelta(minutes=int(v))
+    except ValueError:
+        logger.warning("THREADS_MAX_LATE_MINUTES が数ではありません（%r）。飛ばす決まりは使いません", v)
+        return None
+
+
 def cmd_post(args: argparse.Namespace, config: Config) -> int:
     items = load_queue(config.queue_path, timezone=config.timezone)
     state = State.load(config.state_path)
     now = datetime.now(ZoneInfo(config.timezone))
-    due = select_due(items, state.posted_ids, now=now, limit=args.limit)
+    if skip_late(items, state, now=now, max_late=_max_late()) and not args.dry_run:
+        state.save()
+    due = select_due(items, state.posted_ids | state.skipped_ids, now=now, limit=args.limit)
 
     if not due:
         remaining = len([i for i in items if i.id not in state.posted_ids])

@@ -15,6 +15,8 @@ STATE_VERSION = 1
 class State:
     path: Path
     posted: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # 予約時刻を大きく過ぎたので出さずに飛ばしたもの（posted とは別に持つ。posted を読むほかの道具は post_id を前提にしている）
+    skipped: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     @classmethod
     def load(cls, path: str | Path) -> "State":
@@ -22,7 +24,7 @@ class State:
         if not file_path.exists():
             return cls(path=file_path)
         raw = json.loads(file_path.read_text(encoding="utf-8") or "{}")
-        return cls(path=file_path, posted=raw.get("posted", {}))
+        return cls(path=file_path, posted=raw.get("posted", {}), skipped=raw.get("skipped", {}))
 
     @property
     def posted_ids(self) -> set[str]:
@@ -42,9 +44,22 @@ class State:
             "posted_at": (posted_at or datetime.now(timezone.utc)).isoformat(),
         }
 
+    @property
+    def skipped_ids(self) -> set[str]:
+        return set(self.skipped)
+
+    def skip(self, item_id: str, *, scheduled_at: datetime | None, reason: str) -> None:
+        self.skipped[item_id] = {
+            "scheduled_at": scheduled_at.isoformat() if scheduled_at else None,
+            "reason": reason,
+            "skipped_at": datetime.now(timezone.utc).isoformat(),
+        }
+
     def save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        payload = {"version": STATE_VERSION, "posted": self.posted}
+        payload: dict[str, Any] = {"version": STATE_VERSION, "posted": self.posted}
+        if self.skipped:
+            payload["skipped"] = self.skipped
         self.path.write_text(
             json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
             encoding="utf-8",

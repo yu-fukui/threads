@@ -56,6 +56,9 @@ jobs:
           # Threads のトピック（2026-11-23 統括決定）。出す日の通し番号が偶数の日だけ付け、付けない日と2週比べる
           THREADS_TOPIC: "福井"
           THREADS_TOPIC_FROM: "2026-11-24"
+          # 2026-12-11 統括：止まっていた投稿を再開したとき、止まっていたあいだの行がまとめて出ないように、
+          # 予約時刻を120分より過ぎた行は出さずに飛ばす（state/posted.json の skipped に残す）。福井だけ（写し先では空になる）
+          THREADS_MAX_LATE_MINUTES: ${{ github.repository == 'yu-fukui/threads' && '120' || '' }}
         run: |
           args="post --limit ${LIMIT:-5}"
           if [ "${DRY_RUN}" = "true" ]; then
